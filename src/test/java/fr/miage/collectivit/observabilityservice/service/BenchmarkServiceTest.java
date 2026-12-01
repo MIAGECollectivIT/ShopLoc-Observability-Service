@@ -1,0 +1,215 @@
+package fr.miage.collectivit.observabilityservice.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import fr.miage.collectivit.observabilityservice.dto.BenchmarkPeriod;
+import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse;
+import fr.miage.collectivit.observabilityservice.entity.StoreCatalogProjection;
+import fr.miage.collectivit.observabilityservice.entity.StorePointsDailyMetric;
+import fr.miage.collectivit.observabilityservice.exception.StoreAccessDeniedException;
+import fr.miage.collectivit.observabilityservice.exception.StoreNotFoundException;
+import fr.miage.collectivit.observabilityservice.repository.StoreCatalogProjectionRepository;
+import fr.miage.collectivit.observabilityservice.repository.StorePointsDailyMetricRepository;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("BenchmarkService Unit Tests (SLE-63 / SLE-314)")
+class BenchmarkServiceTest {
+
+  private static final UUID OWNER_A = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final UUID OWNER_B = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final UUID STORE_A = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
+  private static final UUID STORE_B = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000002");
+  private static final UUID STORE_C = UUID.fromString("cccccccc-0000-0000-0000-000000000003");
+  private static final Clock FIXED_CLOCK =
+      Clock.fixed(Instant.parse("2026-12-01T12:00:00Z"), ZoneOffset.UTC);
+
+  @Mock private StoreCatalogProjectionRepository storeCatalogRepository;
+  @Mock private StorePointsDailyMetricRepository dailyMetricRepository;
+  @Mock private AnalyticsSyncService analyticsSyncService;
+
+  private BenchmarkService benchmarkService;
+
+  @BeforeEach
+  void setUp() {
+    benchmarkService =
+        new BenchmarkService(
+            storeCatalogRepository, dailyMetricRepository, analyticsSyncService, FIXED_CLOCK, 2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should compute exact sector averages including zero-activity active peers and exclude revoked stores")
+  void shouldComputeSectorAveragesAndBreakdown() {
+    Instant syncedAt = Instant.parse("2026-12-01T10:00:00Z");
+    StoreCatalogProjection storeA = activeStore(STORE_A, "Alimentation", OWNER_A, syncedAt);
+    StoreCatalogProjection storeB = activeStore(STORE_B, "Alimentation", OWNER_B, syncedAt);
+    StoreCatalogProjection storeC = activeStore(STORE_C, "Alimentation", OWNER_B, syncedAt);
+
+    when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.of(storeA));
+    when(storeCatalogRepository.findByCategoryIgnoreCaseAndStatusIgnoreCase(
+            "Alimentation", StoreCatalogProjection.STATUS_ACTIVE))
+        .thenReturn(List.of(storeA, storeB, storeC));
+
+    // Store A: 300 EARN (200 phys + 100 C&C), 120 REDEEM (phys)
+    // Store B: 150 EARN (phys), 30 REDEEM (C&C)
+    // Store C: 0 points on period (still active -> included in divisor = 3!)
+    // Sector totals: 450 EARN -> avg 150.0 ; 150 REDEEM -> avg 50.0 ; sector rate = 33.3%
+    List<StorePointsDailyMetric> metrics =
+        List.of(
+            metric(STORE_A, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "200.0", "0.0", 10, 0),
+            metric(
+                STORE_A,
+                LocalDate.of(2026, 11, 22),
+                "ORDER_CLICK_AND_COLLECT",
+                "100.0",
+                "0.0",
+                5,
+                0),
+            metric(STORE_A, LocalDate.of(2026, 11, 25), "PHYSICAL_GIFT", "0.0", "120.0", 0, 4),
+            metric(STORE_B, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "150.0", "0.0", 8, 0),
+            metric(STORE_B, LocalDate.of(2026, 11, 26), "CLICK_COLLECT_GIFT", "0.0", "30.0", 0, 2));
+
+    when(dailyMetricRepository.findByStoreUidInAndMetricDateBetween(
+            eq(List.of(STORE_A, STORE_B, STORE_C)), any(), any()))
+        .thenReturn(metrics);
+
+    StoreBenchmarkResponse response =
+        benchmarkService.getStoreBenchmark(
+            STORE_A, BenchmarkPeriod.DAYS_30, OWNER_A.toString(), "MERCHANT");
+
+    assertThat(response.available()).isTrue();
+    assertThat(response.unavailableReason()).isNull();
+    assertThat(response.category()).isEqualTo("Alimentation");
+    assertThat(response.sectorStoreCount()).isEqualTo(3);
+    assertThat(response.granularity()).isEqualTo("DAY");
+    assertThat(response.timeSeries()).hasSize(30);
+
+    assertThat(response.storeMetrics().pointsEarned()).isEqualByComparingTo("300.0");
+    assertThat(response.storeMetrics().pointsRedeemed()).isEqualByComparingTo("120.0");
+    assertThat(response.storeMetrics().redemptionRatePercent()).isEqualByComparingTo("40.0");
+
+    assertThat(response.sectorAverage().pointsEarned()).isEqualByComparingTo("150.0");
+    assertThat(response.sectorAverage().pointsRedeemed()).isEqualByComparingTo("50.0");
+    assertThat(response.sectorAverage().redemptionRatePercent()).isEqualByComparingTo("33.3");
+
+    // Store A is +100.0% above sector avg earned and +140.0% above sector avg redeemed
+    assertThat(response.comparison().pointsEarnedDeltaPercent()).isEqualByComparingTo("100.0");
+    assertThat(response.comparison().pointsRedeemedDeltaPercent()).isEqualByComparingTo("140.0");
+    assertThat(response.comparison().redemptionRateDeltaPoints()).isEqualByComparingTo("6.7");
+
+    assertThat(response.channelBreakdown()).hasSize(2);
+    assertThat(response.channelBreakdown().get(0).channel()).isEqualTo("PHYSICAL");
+    assertThat(response.channelBreakdown().get(0).storePointsEarned())
+        .isEqualByComparingTo("200.0");
+    assertThat(response.channelBreakdown().get(0).sectorAvgPointsEarned())
+        .isEqualByComparingTo("116.7");
+  }
+
+  @Test
+  @DisplayName(
+      "Should automatically disable benchmark when only one active store exists in category (CA3)")
+  void shouldDisableBenchmarkWhenOnlyOneActiveStoreInCategory() {
+    StoreCatalogProjection soloStore =
+        activeStore(STORE_A, "Restauration", OWNER_A, Instant.parse("2026-12-01T10:00:00Z"));
+
+    when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.of(soloStore));
+    when(storeCatalogRepository.findByCategoryIgnoreCaseAndStatusIgnoreCase(
+            "Restauration", StoreCatalogProjection.STATUS_ACTIVE))
+        .thenReturn(List.of(soloStore));
+
+    StoreBenchmarkResponse response =
+        benchmarkService.getStoreBenchmark(
+            STORE_A, BenchmarkPeriod.DAYS_90, OWNER_A.toString(), "MERCHANT");
+
+    assertThat(response.available()).isFalse();
+    assertThat(response.unavailableReason())
+        .isEqualTo(BenchmarkService.REASON_INSUFFICIENT_SECTOR_PEERS);
+    assertThat(response.sectorStoreCount()).isEqualTo(1);
+    assertThat(response.storeMetrics()).isNull();
+    assertThat(response.sectorAverage()).isNull();
+    assertThat(response.comparison()).isNull();
+    assertThat(response.channelBreakdown()).isEmpty();
+    assertThat(response.timeSeries()).isEmpty();
+    verify(dailyMetricRepository, never())
+        .findByStoreUidInAndMetricDateBetween(anyCollection(), any(), any());
+  }
+
+  @Test
+  @DisplayName("Should deny access when a MERCHANT requests another merchant's store")
+  void shouldDenyAccessToNonOwnerMerchant() {
+    StoreCatalogProjection storeA =
+        activeStore(STORE_A, "Alimentation", OWNER_A, Instant.parse("2026-12-01T10:00:00Z"));
+    when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.of(storeA));
+
+    assertThatThrownBy(
+            () ->
+                benchmarkService.getStoreBenchmark(
+                    STORE_A, BenchmarkPeriod.DAYS_90, OWNER_B.toString(), "MERCHANT"))
+        .isInstanceOf(StoreAccessDeniedException.class);
+  }
+
+  @Test
+  @DisplayName("Should throw StoreNotFoundException when store is absent locally and remotely")
+  void shouldThrowWhenStoreNotFound() {
+    when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.empty());
+    when(analyticsSyncService.syncSingleStore(STORE_A)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(
+            () ->
+                benchmarkService.getStoreBenchmark(
+                    STORE_A, BenchmarkPeriod.DAYS_90, OWNER_A.toString(), "ADMIN"))
+        .isInstanceOf(StoreNotFoundException.class);
+  }
+
+  private StoreCatalogProjection activeStore(
+      UUID uid, String category, UUID ownerUid, Instant syncedAt) {
+    return StoreCatalogProjection.builder()
+        .storeUid(uid)
+        .category(category)
+        .status(StoreCatalogProjection.STATUS_ACTIVE)
+        .ownerUid(ownerUid)
+        .syncedAt(syncedAt)
+        .build();
+  }
+
+  private StorePointsDailyMetric metric(
+      UUID storeUid,
+      LocalDate date,
+      String source,
+      String earned,
+      String redeemed,
+      long earnTx,
+      long redeemTx) {
+    return StorePointsDailyMetric.builder()
+        .storeUid(storeUid)
+        .metricDate(date)
+        .sourceType(source)
+        .pointsEarned(new BigDecimal(earned))
+        .pointsRedeemed(new BigDecimal(redeemed))
+        .earnTxCount(earnTx)
+        .redeemTxCount(redeemTx)
+        .updatedAt(Instant.now())
+        .build();
+  }
+}
