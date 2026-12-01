@@ -23,9 +23,11 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
   public static final String ATTR_CLAIMS = "jwtClaims";
 
   private static final String METHOD_OPTIONS = "OPTIONS";
-  private static final Set<String> PUBLIC_EXACT_PATHS = Set.of("/swagger-ui.html", "/error");
+  private static final Set<String> PUBLIC_EXACT_PATHS =
+      Set.of("/swagger-ui.html", "/error", "/actuator/health", "/actuator/info");
   private static final String DOCS_PREFIX = "/v3/api-docs";
   private static final String SWAGGER_PREFIX = "/swagger-ui";
+  private static final String ACTUATOR_HEALTH_PREFIX = "/actuator/health/";
 
   private final JwtValidatorService jwtValidatorService;
 
@@ -75,6 +77,8 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
     if (PUBLIC_EXACT_PATHS.contains(path)) {
       return true;
     }
-    return path.startsWith(DOCS_PREFIX) || path.startsWith(SWAGGER_PREFIX);
+    return path.startsWith(DOCS_PREFIX)
+        || path.startsWith(SWAGGER_PREFIX)
+        || path.startsWith(ACTUATOR_HEALTH_PREFIX);
   }
 }
