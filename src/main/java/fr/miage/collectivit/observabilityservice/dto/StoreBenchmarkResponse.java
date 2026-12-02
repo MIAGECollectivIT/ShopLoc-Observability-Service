@@ -14,6 +14,9 @@ import java.util.UUID;
 public record StoreBenchmarkResponse(
     UUID storeUid,
     String category,
+    String comparisonScope,
+    String comparisonCategory,
+    List<String> availableCategories,
     String period,
     String granularity,
     LocalDate from,
@@ -21,6 +24,7 @@ public record StoreBenchmarkResponse(
     boolean available,
     String unavailableReason,
     int sectorStoreCount,
+    LoyaltyRateSummary loyaltyRate,
     MetricsSummary storeMetrics,
     SectorAverageSummary sectorAverage,
     ComparisonSummary comparison,
@@ -28,9 +32,13 @@ public record StoreBenchmarkResponse(
     List<TimeSeriesPoint> timeSeries,
     Instant lastSyncedAt) {
 
+  public record LoyaltyRateSummary(BigDecimal euroAmount, BigDecimal pointsReward) {}
+
   public record MetricsSummary(
       BigDecimal pointsEarned,
       BigDecimal pointsRedeemed,
+      BigDecimal pointsEarnedEuroValue,
+      BigDecimal pointsRedeemedEuroValue,
       BigDecimal redemptionRatePercent,
       long earnTransactionCount,
       long redeemTransactionCount) {}

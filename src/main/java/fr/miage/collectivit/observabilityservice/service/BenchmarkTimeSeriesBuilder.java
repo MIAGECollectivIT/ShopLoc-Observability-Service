@@ -1,9 +1,11 @@
 package fr.miage.collectivit.observabilityservice.service;
 
+import fr.miage.collectivit.observabilityservice.client.LoyaltyServiceClient.StoreLoyaltyRateDto;
 import fr.miage.collectivit.observabilityservice.dto.BenchmarkPeriod;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.ChannelBreakdownItem;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.ComparisonSummary;
+import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.LoyaltyRateSummary;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.MetricsSummary;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.SectorAverageSummary;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.TimeSeriesPoint;
@@ -21,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -43,31 +46,53 @@ final class BenchmarkTimeSeriesBuilder {
 
   private BenchmarkTimeSeriesBuilder() {}
 
-  static StoreBenchmarkResponse buildAvailableResponse(
+  record BenchmarkContext(
       StoreCatalogProjection targetStore,
+      String comparisonScope,
+      String comparisonCategory,
+      List<String> availableCategories,
       BenchmarkPeriod period,
       LocalDate from,
       LocalDate to,
-      int sectorStoreCount,
-      List<StorePointsDailyMetric> sectorMetrics,
-      Instant lastSync) {
-    UUID targetUid = targetStore.getStoreUid();
+      Set<UUID> comparisonStoreUids,
+      StoreLoyaltyRateDto storeLoyaltyRate,
+      Instant lastSync) {}
+
+  static StoreBenchmarkResponse buildAvailableResponse(
+      BenchmarkContext ctx, List<StorePointsDailyMetric> metrics) {
+    UUID targetUid = ctx.targetStore().getStoreUid();
+    Set<UUID> comparisonUids = ctx.comparisonStoreUids();
+    int sectorStoreCount = comparisonUids.size();
+
     Totals storeTotals = new Totals();
     Totals sectorTotals = new Totals();
 
-    for (StorePointsDailyMetric row : sectorMetrics) {
-      sectorTotals.add(row);
+    for (StorePointsDailyMetric row : metrics) {
+      if (comparisonUids.contains(row.getStoreUid())) {
+        sectorTotals.add(row);
+      }
       if (targetUid.equals(row.getStoreUid())) {
         storeTotals.add(row);
       }
     }
+
+    StoreLoyaltyRateDto effectiveRate = StoreLoyaltyRateDto.safeOrDefault(ctx.storeLoyaltyRate());
+    LoyaltyRateSummary loyaltyRateSummary =
+        new LoyaltyRateSummary(
+            effectiveRate.scaledEuroAmount(), effectiveRate.scaledPointsReward());
 
     BigDecimal storeEarned = storeTotals.earned.setScale(1, RoundingMode.HALF_UP);
     BigDecimal storeRedeemed = storeTotals.redeemed.setScale(1, RoundingMode.HALF_UP);
     BigDecimal storeRate = computeRedemptionRate(storeRedeemed, storeEarned);
     MetricsSummary storeSummary =
         new MetricsSummary(
-            storeEarned, storeRedeemed, storeRate, storeTotals.earnTx, storeTotals.redeemTx);
+            storeEarned,
+            storeRedeemed,
+            effectiveRate.computeEuroValue(storeEarned),
+            effectiveRate.computeEuroValue(storeRedeemed),
+            storeRate,
+            storeTotals.earnTx,
+            storeTotals.redeemTx);
 
     BigDecimal sectorEarnedAvg = divideAverage(sectorTotals.earned, sectorStoreCount);
     BigDecimal sectorRedeemedAvg = divideAverage(sectorTotals.redeemed, sectorStoreCount);
@@ -88,20 +113,24 @@ final class BenchmarkTimeSeriesBuilder {
 
     return new StoreBenchmarkResponse(
         targetUid,
-        targetStore.getCategory(),
-        period.getCode(),
-        period.getGranularity(),
-        from,
-        to,
+        ctx.targetStore().getCategory(),
+        ctx.comparisonScope(),
+        ctx.comparisonCategory(),
+        ctx.availableCategories(),
+        ctx.period().getCode(),
+        ctx.period().getGranularity(),
+        ctx.from(),
+        ctx.to(),
         true,
         null,
         sectorStoreCount,
+        loyaltyRateSummary,
         storeSummary,
         sectorSummary,
         comparison,
-        buildChannelBreakdown(targetUid, sectorMetrics, sectorStoreCount),
-        buildTimeSeries(targetUid, period, from, to, sectorMetrics, sectorStoreCount),
-        lastSync);
+        buildChannelBreakdown(targetUid, comparisonUids, metrics),
+        buildTimeSeries(ctx, metrics),
+        ctx.lastSync());
   }
 
   private static BigDecimal divideAverage(BigDecimal total, int divisor) {
@@ -136,18 +165,22 @@ final class BenchmarkTimeSeriesBuilder {
   }
 
   private static List<ChannelBreakdownItem> buildChannelBreakdown(
-      UUID targetStoreUid, List<StorePointsDailyMetric> sectorMetrics, int sectorStoreCount) {
+      UUID targetStoreUid, Set<UUID> comparisonStoreUids, List<StorePointsDailyMetric> metrics) {
+    int sectorStoreCount = comparisonStoreUids.size();
     Map<String, BucketTotals> byChannel = new LinkedHashMap<>();
     byChannel.put(CHANNEL_PHYSICAL, createBucket(CHANNEL_PHYSICAL, CHANNEL_PHYSICAL));
     byChannel.put(
         CHANNEL_CLICK_AND_COLLECT,
         createBucket(CHANNEL_CLICK_AND_COLLECT, CHANNEL_CLICK_AND_COLLECT));
 
-    for (StorePointsDailyMetric row : sectorMetrics) {
+    for (StorePointsDailyMetric row : metrics) {
       String channel = mapSourceToChannel(row.getSourceType());
       BucketTotals bucket = byChannel.get(channel);
       if (bucket != null) {
-        bucket.add(row, targetStoreUid.equals(row.getStoreUid()));
+        bucket.add(
+            row,
+            targetStoreUid.equals(row.getStoreUid()),
+            comparisonStoreUids.contains(row.getStoreUid()));
       }
     }
 
@@ -159,19 +192,20 @@ final class BenchmarkTimeSeriesBuilder {
   }
 
   private static List<TimeSeriesPoint> buildTimeSeries(
-      UUID targetStoreUid,
-      BenchmarkPeriod period,
-      LocalDate from,
-      LocalDate to,
-      List<StorePointsDailyMetric> sectorMetrics,
-      int sectorStoreCount) {
-    Map<String, BucketTotals> buckets = initContinuousBuckets(period, from, to);
+      BenchmarkContext ctx, List<StorePointsDailyMetric> metrics) {
+    UUID targetStoreUid = ctx.targetStore().getStoreUid();
+    Set<UUID> comparisonStoreUids = ctx.comparisonStoreUids();
+    int sectorStoreCount = comparisonStoreUids.size();
+    Map<String, BucketTotals> buckets = initContinuousBuckets(ctx.period(), ctx.from(), ctx.to());
 
-    for (StorePointsDailyMetric row : sectorMetrics) {
-      String key = resolveBucketKey(period, row.getMetricDate());
+    for (StorePointsDailyMetric row : metrics) {
+      String key = resolveBucketKey(ctx.period(), row.getMetricDate());
       BucketTotals bucket = buckets.get(key);
       if (bucket != null) {
-        bucket.add(row, targetStoreUid.equals(row.getStoreUid()));
+        bucket.add(
+            row,
+            targetStoreUid.equals(row.getStoreUid()),
+            comparisonStoreUids.contains(row.getStoreUid()));
       }
     }
 
@@ -302,12 +336,15 @@ final class BenchmarkTimeSeriesBuilder {
       this.label = label;
     }
 
-    private void add(StorePointsDailyMetric row, boolean isTargetStore) {
+    private void add(
+        StorePointsDailyMetric row, boolean isTargetStore, boolean isInComparisonPool) {
       BigDecimal earned = row.getPointsEarned() != null ? row.getPointsEarned() : BigDecimal.ZERO;
       BigDecimal redeemed =
           row.getPointsRedeemed() != null ? row.getPointsRedeemed() : BigDecimal.ZERO;
-      this.sectorEarned = this.sectorEarned.add(earned);
-      this.sectorRedeemed = this.sectorRedeemed.add(redeemed);
+      if (isInComparisonPool) {
+        this.sectorEarned = this.sectorEarned.add(earned);
+        this.sectorRedeemed = this.sectorRedeemed.add(redeemed);
+      }
       if (isTargetStore) {
         this.storeEarned = this.storeEarned.add(earned);
         this.storeRedeemed = this.storeRedeemed.add(redeemed);

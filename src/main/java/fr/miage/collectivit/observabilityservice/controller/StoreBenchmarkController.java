@@ -36,11 +36,13 @@ public class StoreBenchmarkController {
       summary = "Consulter le benchmark comparatif anonymisé d'un commerce",
       description =
           "Compare la distribution (EARN) et l'utilisation (REDEEM) de points du commerce aux "
-              + "moyennes anonymisées des commerces actifs de la même typologie. "
-              + "Automatiquement désactivé si la typologie ne compte qu'un seul établissement actif.")
+              + "moyennes anonymisées des commerces actifs de sa typologie, d'une autre typologie "
+              + "ou de l'ensemble du réseau (comparisonCategory=ALL). "
+              + "Automatiquement désactivé si le périmètre de comparaison compte moins de deux "
+              + "établissements actifs.")
   @ApiResponse(
       responseCode = "200",
-      description = "Benchmark calculé (ou désactivé si mono-commerce)")
+      description = "Benchmark calculé (ou désactivé si périmètre insuffisant)")
   @ApiResponse(responseCode = "401", description = "Authentification JWT requise")
   @ApiResponse(
       responseCode = "403",
@@ -51,11 +53,18 @@ public class StoreBenchmarkController {
       @Parameter(description = "Période d'analyse : 30d, 90d, 180d, 365d")
           @RequestParam(required = false, defaultValue = "90d")
           String period,
+      @Parameter(
+              description =
+                  "Périmètre de comparaison : omis/vide (typologie du commerce), 'ALL' (ensemble "
+                      + "des commerces), ou nom d'une typologie de commerce")
+          @RequestParam(required = false)
+          String comparisonCategory,
       HttpServletRequest request) {
     BenchmarkPeriod parsedPeriod = BenchmarkPeriod.fromQueryParam(period);
     String callerUserId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     String callerRole = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     return ResponseEntity.ok(
-        benchmarkService.getStoreBenchmark(storeUid, parsedPeriod, callerUserId, callerRole));
+        benchmarkService.getStoreBenchmark(
+            storeUid, parsedPeriod, comparisonCategory, callerUserId, callerRole));
   }
 }
