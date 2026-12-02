@@ -1,10 +1,13 @@
 package fr.miage.collectivit.observabilityservice.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import fr.miage.collectivit.observabilityservice.client.LoyaltyServiceClient;
+import fr.miage.collectivit.observabilityservice.client.LoyaltyServiceClient.StoreLoyaltyRateDto;
 import fr.miage.collectivit.observabilityservice.entity.StoreCatalogProjection;
 import fr.miage.collectivit.observabilityservice.entity.StorePointsDailyMetric;
 import fr.miage.collectivit.observabilityservice.repository.StoreCatalogProjectionRepository;
@@ -24,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -44,6 +48,7 @@ class StoreBenchmarkIntegrationTest {
   @Autowired private WebApplicationContext webApplicationContext;
   @Autowired private StoreCatalogProjectionRepository storeCatalogRepository;
   @Autowired private StorePointsDailyMetricRepository dailyMetricRepository;
+  @MockitoBean private LoyaltyServiceClient loyaltyServiceClient;
 
   private MockMvc mockMvc;
   private SecretKey signingKey;
@@ -155,6 +160,8 @@ class StoreBenchmarkIntegrationTest {
   @Test
   @DisplayName("GET benchmark as owner MERCHANT -> 200 OK with strictly anonymized payload")
   void shouldReturnAnonymizedBenchmarkForOwner() throws Exception {
+    when(loyaltyServiceClient.fetchStoreLoyaltyRate(STORE_A))
+        .thenReturn(new StoreLoyaltyRateDto(new BigDecimal("2.50"), new BigDecimal("1.0")));
     String token = generateToken(OWNER_A, "MERCHANT");
     MvcResult result =
         mockMvc
@@ -165,9 +172,13 @@ class StoreBenchmarkIntegrationTest {
             .andExpect(jsonPath("$.available").value(true))
             .andExpect(jsonPath("$.category").value("Alimentation"))
             .andExpect(jsonPath("$.sectorStoreCount").value(2))
+            .andExpect(jsonPath("$.loyaltyRate.euroAmount").value(2.5))
+            .andExpect(jsonPath("$.loyaltyRate.pointsReward").value(1.0))
             .andExpect(jsonPath("$.storeMetrics.pointsEarned").value(120.0))
+            .andExpect(jsonPath("$.storeMetrics.pointsEarnedEuroValue").value(300.0))
             .andExpect(jsonPath("$.sectorAverage.pointsEarned").value(100.0))
             .andExpect(jsonPath("$.storeMetrics.pointsRedeemed").value(40.0))
+            .andExpect(jsonPath("$.storeMetrics.pointsRedeemedEuroValue").value(100.0))
             .andExpect(jsonPath("$.sectorAverage.pointsRedeemed").value(30.0))
             .andReturn();
 

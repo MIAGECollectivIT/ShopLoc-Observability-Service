@@ -3,6 +3,7 @@ package fr.miage.collectivit.observabilityservice.client;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import fr.miage.collectivit.observabilityservice.security.ServiceTokenProvider;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -95,6 +96,32 @@ public class LoyaltyServiceClient {
     }
   }
 
+  public StoreLoyaltyRateDto fetchStoreLoyaltyRate(UUID storeUid) {
+    if (storeUid == null) {
+      return StoreLoyaltyRateDto.defaultRate();
+    }
+    try {
+      StoreLoyaltyRateDto rate =
+          restClient
+              .get()
+              .uri("/v1/loyalty/merchants/{storeUid}/rates", storeUid)
+              .retrieve()
+              .body(StoreLoyaltyRateDto.class);
+      if (rate != null && rate.isValid()) {
+        return rate;
+      }
+      return StoreLoyaltyRateDto.defaultRate();
+    } catch (RestClientException ex) {
+      if (log.isWarnEnabled()) {
+        log.warn(
+            "Unable to fetch loyalty rate for store {} from Loyalty Service, falling back to default 1€ = 1pt: {}",
+            storeUid,
+            ex.getMessage());
+      }
+      return StoreLoyaltyRateDto.defaultRate();
+    }
+  }
+
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record LoyaltyDailyPointsDto(
       UUID storeUid,
@@ -104,4 +131,41 @@ public class LoyaltyServiceClient {
       BigDecimal pointsRedeemed,
       long earnTransactionCount,
       long redeemTransactionCount) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record StoreLoyaltyRateDto(BigDecimal euroAmount, BigDecimal pointsReward) {
+
+    public static final BigDecimal DEFAULT_EURO_AMOUNT = new BigDecimal("1.00");
+    public static final BigDecimal DEFAULT_POINTS_REWARD = new BigDecimal("1.0");
+
+    public static StoreLoyaltyRateDto defaultRate() {
+      return new StoreLoyaltyRateDto(DEFAULT_EURO_AMOUNT, DEFAULT_POINTS_REWARD);
+    }
+
+    public static StoreLoyaltyRateDto safeOrDefault(StoreLoyaltyRateDto candidate) {
+      return candidate != null && candidate.isValid() ? candidate : defaultRate();
+    }
+
+    public boolean isValid() {
+      return euroAmount != null
+          && pointsReward != null
+          && euroAmount.compareTo(BigDecimal.ZERO) > 0
+          && pointsReward.compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    public BigDecimal computeEuroValue(BigDecimal points) {
+      if (points == null || points.compareTo(BigDecimal.ZERO) <= 0 || !isValid()) {
+        return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+      }
+      return points.multiply(euroAmount).divide(pointsReward, 2, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal scaledEuroAmount() {
+      return (isValid() ? euroAmount : DEFAULT_EURO_AMOUNT).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal scaledPointsReward() {
+      return (isValid() ? pointsReward : DEFAULT_POINTS_REWARD).setScale(1, RoundingMode.HALF_UP);
+    }
+  }
 }

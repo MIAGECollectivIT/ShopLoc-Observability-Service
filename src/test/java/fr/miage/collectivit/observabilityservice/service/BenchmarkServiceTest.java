@@ -9,6 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import fr.miage.collectivit.observabilityservice.client.LoyaltyServiceClient;
+import fr.miage.collectivit.observabilityservice.client.LoyaltyServiceClient.StoreLoyaltyRateDto;
 import fr.miage.collectivit.observabilityservice.dto.BenchmarkPeriod;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse;
 import fr.miage.collectivit.observabilityservice.entity.StoreCatalogProjection;
@@ -47,6 +49,7 @@ class BenchmarkServiceTest {
   @Mock private StoreCatalogProjectionRepository storeCatalogRepository;
   @Mock private StorePointsDailyMetricRepository dailyMetricRepository;
   @Mock private AnalyticsSyncService analyticsSyncService;
+  @Mock private LoyaltyServiceClient loyaltyServiceClient;
 
   private BenchmarkService benchmarkService;
 
@@ -54,7 +57,12 @@ class BenchmarkServiceTest {
   void setUp() {
     benchmarkService =
         new BenchmarkService(
-            storeCatalogRepository, dailyMetricRepository, analyticsSyncService, FIXED_CLOCK, 2);
+            storeCatalogRepository,
+            dailyMetricRepository,
+            analyticsSyncService,
+            loyaltyServiceClient,
+            FIXED_CLOCK,
+            2);
   }
 
   @Test
@@ -93,6 +101,8 @@ class BenchmarkServiceTest {
     when(dailyMetricRepository.findByStoreUidInAndMetricDateBetween(
             eq(List.of(STORE_A, STORE_B, STORE_C)), any(), any()))
         .thenReturn(metrics);
+    when(loyaltyServiceClient.fetchStoreLoyaltyRate(STORE_A))
+        .thenReturn(new StoreLoyaltyRateDto(new BigDecimal("2.00"), new BigDecimal("1.0")));
 
     StoreBenchmarkResponse response =
         benchmarkService.getStoreBenchmark(
@@ -105,8 +115,13 @@ class BenchmarkServiceTest {
     assertThat(response.granularity()).isEqualTo("DAY");
     assertThat(response.timeSeries()).hasSize(30);
 
+    assertThat(response.loyaltyRate().euroAmount()).isEqualByComparingTo("2.00");
+    assertThat(response.loyaltyRate().pointsReward()).isEqualByComparingTo("1.0");
+
     assertThat(response.storeMetrics().pointsEarned()).isEqualByComparingTo("300.0");
     assertThat(response.storeMetrics().pointsRedeemed()).isEqualByComparingTo("120.0");
+    assertThat(response.storeMetrics().pointsEarnedEuroValue()).isEqualByComparingTo("600.00");
+    assertThat(response.storeMetrics().pointsRedeemedEuroValue()).isEqualByComparingTo("240.00");
     assertThat(response.storeMetrics().redemptionRatePercent()).isEqualByComparingTo("40.0");
 
     assertThat(response.sectorAverage().pointsEarned()).isEqualByComparingTo("150.0");
@@ -146,6 +161,7 @@ class BenchmarkServiceTest {
     assertThat(response.unavailableReason())
         .isEqualTo(BenchmarkService.REASON_INSUFFICIENT_SECTOR_PEERS);
     assertThat(response.sectorStoreCount()).isEqualTo(1);
+    assertThat(response.loyaltyRate()).isNull();
     assertThat(response.storeMetrics()).isNull();
     assertThat(response.sectorAverage()).isNull();
     assertThat(response.comparison()).isNull();
@@ -153,6 +169,53 @@ class BenchmarkServiceTest {
     assertThat(response.timeSeries()).isEmpty();
     verify(dailyMetricRepository, never())
         .findByStoreUidInAndMetricDateBetween(anyCollection(), any(), any());
+    verify(loyaltyServiceClient, never()).fetchStoreLoyaltyRate(any());
+  }
+
+  @Test
+  @DisplayName(
+      "Should compute fractional euro values accurately and fall back to default 1€=1pt rate")
+  void shouldComputeFractionalEuroValuesAndFallbackToDefaultRate() {
+    Instant syncedAt = Instant.parse("2026-12-01T10:00:00Z");
+    StoreCatalogProjection storeA = activeStore(STORE_A, "Alimentation", OWNER_A, syncedAt);
+    StoreCatalogProjection storeB = activeStore(STORE_B, "Alimentation", OWNER_B, syncedAt);
+
+    when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.of(storeA));
+    when(storeCatalogRepository.findByCategoryIgnoreCaseAndStatusIgnoreCase(
+            "Alimentation", StoreCatalogProjection.STATUS_ACTIVE))
+        .thenReturn(List.of(storeA, storeB));
+
+    List<StorePointsDailyMetric> metrics =
+        List.of(
+            metric(STORE_A, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "10.0", "5.0", 2, 1));
+    when(dailyMetricRepository.findByStoreUidInAndMetricDateBetween(
+            eq(List.of(STORE_A, STORE_B)), any(), any()))
+        .thenReturn(metrics);
+
+    // 1.00 € = 1.5 pts -> 10 pts = 6.67 €, 5 pts = 3.33 €
+    when(loyaltyServiceClient.fetchStoreLoyaltyRate(STORE_A))
+        .thenReturn(new StoreLoyaltyRateDto(new BigDecimal("1.00"), new BigDecimal("1.5")));
+    StoreBenchmarkResponse fractionalResponse =
+        benchmarkService.getStoreBenchmark(
+            STORE_A, BenchmarkPeriod.DAYS_30, OWNER_A.toString(), "MERCHANT");
+    assertThat(fractionalResponse.storeMetrics().pointsEarnedEuroValue())
+        .isEqualByComparingTo("6.67");
+    assertThat(fractionalResponse.storeMetrics().pointsRedeemedEuroValue())
+        .isEqualByComparingTo("3.33");
+    assertThat(fractionalResponse.loyaltyRate().euroAmount()).isEqualByComparingTo("1.00");
+    assertThat(fractionalResponse.loyaltyRate().pointsReward()).isEqualByComparingTo("1.5");
+
+    // Null/invalid rate from client -> falls back to default 1.00 € = 1.0 pt
+    when(loyaltyServiceClient.fetchStoreLoyaltyRate(STORE_A)).thenReturn(null);
+    StoreBenchmarkResponse fallbackResponse =
+        benchmarkService.getStoreBenchmark(
+            STORE_A, BenchmarkPeriod.DAYS_30, OWNER_A.toString(), "MERCHANT");
+    assertThat(fallbackResponse.loyaltyRate().euroAmount()).isEqualByComparingTo("1.00");
+    assertThat(fallbackResponse.loyaltyRate().pointsReward()).isEqualByComparingTo("1.0");
+    assertThat(fallbackResponse.storeMetrics().pointsEarnedEuroValue())
+        .isEqualByComparingTo("10.00");
+    assertThat(fallbackResponse.storeMetrics().pointsRedeemedEuroValue())
+        .isEqualByComparingTo("5.00");
   }
 
   @Test

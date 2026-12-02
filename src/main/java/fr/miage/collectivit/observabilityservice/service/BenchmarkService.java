@@ -1,5 +1,7 @@
 package fr.miage.collectivit.observabilityservice.service;
 
+import fr.miage.collectivit.observabilityservice.client.LoyaltyServiceClient;
+import fr.miage.collectivit.observabilityservice.client.LoyaltyServiceClient.StoreLoyaltyRateDto;
 import fr.miage.collectivit.observabilityservice.dto.BenchmarkPeriod;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse;
 import fr.miage.collectivit.observabilityservice.entity.StoreCatalogProjection;
@@ -43,6 +45,7 @@ public class BenchmarkService {
   private final StoreCatalogProjectionRepository storeCatalogRepository;
   private final StorePointsDailyMetricRepository dailyMetricRepository;
   private final AnalyticsSyncService analyticsSyncService;
+  private final LoyaltyServiceClient loyaltyServiceClient;
   private final Clock clock;
   private final int minStoresPerCategory;
 
@@ -51,11 +54,13 @@ public class BenchmarkService {
       StoreCatalogProjectionRepository storeCatalogRepository,
       StorePointsDailyMetricRepository dailyMetricRepository,
       AnalyticsSyncService analyticsSyncService,
+      LoyaltyServiceClient loyaltyServiceClient,
       @Value("${observability.benchmark.min-stores-per-category:2}") int minStoresPerCategory) {
     this(
         storeCatalogRepository,
         dailyMetricRepository,
         analyticsSyncService,
+        loyaltyServiceClient,
         Clock.systemUTC(),
         minStoresPerCategory);
   }
@@ -64,11 +69,13 @@ public class BenchmarkService {
       StoreCatalogProjectionRepository storeCatalogRepository,
       StorePointsDailyMetricRepository dailyMetricRepository,
       AnalyticsSyncService analyticsSyncService,
+      LoyaltyServiceClient loyaltyServiceClient,
       Clock clock,
       int minStoresPerCategory) {
     this.storeCatalogRepository = storeCatalogRepository;
     this.dailyMetricRepository = dailyMetricRepository;
     this.analyticsSyncService = analyticsSyncService;
+    this.loyaltyServiceClient = loyaltyServiceClient;
     this.clock = clock;
     this.minStoresPerCategory = Math.max(2, minStoresPerCategory);
   }
@@ -97,9 +104,18 @@ public class BenchmarkService {
         activeSectorStores.stream().map(StoreCatalogProjection::getStoreUid).toList();
     List<StorePointsDailyMetric> sectorMetrics =
         dailyMetricRepository.findByStoreUidInAndMetricDateBetween(sectorStoreUids, from, to);
+    StoreLoyaltyRateDto storeLoyaltyRate = resolveStoreLoyaltyRate(storeUid);
 
     return BenchmarkTimeSeriesBuilder.buildAvailableResponse(
-        targetStore, period, from, to, sectorStoreCount, sectorMetrics, lastSync);
+        targetStore, period, from, to, sectorStoreCount, sectorMetrics, storeLoyaltyRate, lastSync);
+  }
+
+  private StoreLoyaltyRateDto resolveStoreLoyaltyRate(UUID storeUid) {
+    if (loyaltyServiceClient == null) {
+      return StoreLoyaltyRateDto.defaultRate();
+    }
+    StoreLoyaltyRateDto fetched = loyaltyServiceClient.fetchStoreLoyaltyRate(storeUid);
+    return fetched != null && fetched.isValid() ? fetched : StoreLoyaltyRateDto.defaultRate();
   }
 
   private StoreCatalogProjection resolveTargetStore(UUID storeUid) {
@@ -145,6 +161,7 @@ public class BenchmarkService {
         false,
         REASON_INSUFFICIENT_SECTOR_PEERS,
         sectorStoreCount,
+        null,
         null,
         null,
         null,

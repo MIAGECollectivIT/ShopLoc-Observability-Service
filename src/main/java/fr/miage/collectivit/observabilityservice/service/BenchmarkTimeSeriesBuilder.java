@@ -1,9 +1,11 @@
 package fr.miage.collectivit.observabilityservice.service;
 
+import fr.miage.collectivit.observabilityservice.client.LoyaltyServiceClient.StoreLoyaltyRateDto;
 import fr.miage.collectivit.observabilityservice.dto.BenchmarkPeriod;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.ChannelBreakdownItem;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.ComparisonSummary;
+import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.LoyaltyRateSummary;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.MetricsSummary;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.SectorAverageSummary;
 import fr.miage.collectivit.observabilityservice.dto.StoreBenchmarkResponse.TimeSeriesPoint;
@@ -50,6 +52,7 @@ final class BenchmarkTimeSeriesBuilder {
       LocalDate to,
       int sectorStoreCount,
       List<StorePointsDailyMetric> sectorMetrics,
+      StoreLoyaltyRateDto storeLoyaltyRate,
       Instant lastSync) {
     UUID targetUid = targetStore.getStoreUid();
     Totals storeTotals = new Totals();
@@ -62,12 +65,23 @@ final class BenchmarkTimeSeriesBuilder {
       }
     }
 
+    StoreLoyaltyRateDto effectiveRate = StoreLoyaltyRateDto.safeOrDefault(storeLoyaltyRate);
+    LoyaltyRateSummary loyaltyRateSummary =
+        new LoyaltyRateSummary(
+            effectiveRate.scaledEuroAmount(), effectiveRate.scaledPointsReward());
+
     BigDecimal storeEarned = storeTotals.earned.setScale(1, RoundingMode.HALF_UP);
     BigDecimal storeRedeemed = storeTotals.redeemed.setScale(1, RoundingMode.HALF_UP);
     BigDecimal storeRate = computeRedemptionRate(storeRedeemed, storeEarned);
     MetricsSummary storeSummary =
         new MetricsSummary(
-            storeEarned, storeRedeemed, storeRate, storeTotals.earnTx, storeTotals.redeemTx);
+            storeEarned,
+            storeRedeemed,
+            effectiveRate.computeEuroValue(storeEarned),
+            effectiveRate.computeEuroValue(storeRedeemed),
+            storeRate,
+            storeTotals.earnTx,
+            storeTotals.redeemTx);
 
     BigDecimal sectorEarnedAvg = divideAverage(sectorTotals.earned, sectorStoreCount);
     BigDecimal sectorRedeemedAvg = divideAverage(sectorTotals.redeemed, sectorStoreCount);
@@ -96,6 +110,7 @@ final class BenchmarkTimeSeriesBuilder {
         true,
         null,
         sectorStoreCount,
+        loyaltyRateSummary,
         storeSummary,
         sectorSummary,
         comparison,
