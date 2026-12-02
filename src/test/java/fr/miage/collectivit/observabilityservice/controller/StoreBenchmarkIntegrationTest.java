@@ -171,6 +171,9 @@ class StoreBenchmarkIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.available").value(true))
             .andExpect(jsonPath("$.category").value("Alimentation"))
+            .andExpect(jsonPath("$.comparisonScope").value("OWN_CATEGORY"))
+            .andExpect(jsonPath("$.comparisonCategory").value("Alimentation"))
+            .andExpect(jsonPath("$.availableCategories[0]").value("Alimentation"))
             .andExpect(jsonPath("$.sectorStoreCount").value(2))
             .andExpect(jsonPath("$.loyaltyRate.euroAmount").value(2.5))
             .andExpect(jsonPath("$.loyaltyRate.pointsReward").value(1.0))
@@ -199,7 +202,30 @@ class StoreBenchmarkIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.available").value(false))
         .andExpect(jsonPath("$.unavailableReason").value("INSUFFICIENT_SECTOR_PEERS"))
+        .andExpect(jsonPath("$.comparisonScope").value("OWN_CATEGORY"))
+        .andExpect(jsonPath("$.availableCategories[0]").value("Alimentation"))
         .andExpect(jsonPath("$.sectorStoreCount").value(1))
         .andExpect(jsonPath("$.sectorAverage").doesNotExist());
+  }
+
+  @Test
+  @DisplayName(
+      "GET benchmark with comparisonCategory=ALL -> 200 OK comparing against all active stores")
+  void shouldCompareAgainstAllActiveStores() throws Exception {
+    when(loyaltyServiceClient.fetchStoreLoyaltyRate(STORE_SOLO))
+        .thenReturn(StoreLoyaltyRateDto.defaultRate());
+    String token = generateToken(OWNER_A, "MERCHANT");
+    mockMvc
+        .perform(
+            get(
+                    "/v1/observability/stores/{storeUid}/benchmark?period=30d&comparisonCategory=ALL",
+                    STORE_SOLO)
+                .header("Authorization", "Bearer " + token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.available").value(true))
+        .andExpect(jsonPath("$.category").value("Restauration"))
+        .andExpect(jsonPath("$.comparisonScope").value("ALL"))
+        .andExpect(jsonPath("$.comparisonCategory").doesNotExist())
+        .andExpect(jsonPath("$.sectorStoreCount").value(3));
   }
 }

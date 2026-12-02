@@ -14,6 +14,9 @@ import java.util.UUID;
 public record StoreBenchmarkResponse(
     UUID storeUid,
     String category,
+    String comparisonScope,
+    String comparisonCategory,
+    List<String> availableCategories,
     String period,
     String granularity,
     LocalDate from,

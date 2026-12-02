@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -43,6 +42,9 @@ class BenchmarkServiceTest {
   private static final UUID STORE_A = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
   private static final UUID STORE_B = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000002");
   private static final UUID STORE_C = UUID.fromString("cccccccc-0000-0000-0000-000000000003");
+  private static final UUID STORE_D = UUID.fromString("dddddddd-0000-0000-0000-000000000004");
+  private static final UUID STORE_E = UUID.fromString("eeeeeeee-0000-0000-0000-000000000005");
+  private static final UUID STORE_SOLO = UUID.fromString("ffffffff-0000-0000-0000-000000000006");
   private static final Clock FIXED_CLOCK =
       Clock.fixed(Instant.parse("2026-12-01T12:00:00Z"), ZoneOffset.UTC);
 
@@ -75,8 +77,7 @@ class BenchmarkServiceTest {
     StoreCatalogProjection storeC = activeStore(STORE_C, "Alimentation", OWNER_B, syncedAt);
 
     when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.of(storeA));
-    when(storeCatalogRepository.findByCategoryIgnoreCaseAndStatusIgnoreCase(
-            "Alimentation", StoreCatalogProjection.STATUS_ACTIVE))
+    when(storeCatalogRepository.findByStatusIgnoreCase(StoreCatalogProjection.STATUS_ACTIVE))
         .thenReturn(List.of(storeA, storeB, storeC));
 
     // Store A: 300 EARN (200 phys + 100 C&C), 120 REDEEM (phys)
@@ -98,8 +99,7 @@ class BenchmarkServiceTest {
             metric(STORE_B, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "150.0", "0.0", 8, 0),
             metric(STORE_B, LocalDate.of(2026, 11, 26), "CLICK_COLLECT_GIFT", "0.0", "30.0", 0, 2));
 
-    when(dailyMetricRepository.findByStoreUidInAndMetricDateBetween(
-            eq(List.of(STORE_A, STORE_B, STORE_C)), any(), any()))
+    when(dailyMetricRepository.findByStoreUidInAndMetricDateBetween(anyCollection(), any(), any()))
         .thenReturn(metrics);
     when(loyaltyServiceClient.fetchStoreLoyaltyRate(STORE_A))
         .thenReturn(new StoreLoyaltyRateDto(new BigDecimal("2.00"), new BigDecimal("1.0")));
@@ -111,6 +111,9 @@ class BenchmarkServiceTest {
     assertThat(response.available()).isTrue();
     assertThat(response.unavailableReason()).isNull();
     assertThat(response.category()).isEqualTo("Alimentation");
+    assertThat(response.comparisonScope()).isEqualTo(BenchmarkService.SCOPE_OWN_CATEGORY);
+    assertThat(response.comparisonCategory()).isEqualTo("Alimentation");
+    assertThat(response.availableCategories()).containsExactly("Alimentation");
     assertThat(response.sectorStoreCount()).isEqualTo(3);
     assertThat(response.granularity()).isEqualTo("DAY");
     assertThat(response.timeSeries()).hasSize(30);
@@ -143,15 +146,105 @@ class BenchmarkServiceTest {
 
   @Test
   @DisplayName(
+      "Should compare store against another category without polluting peer averages with target store")
+  void shouldCompareAgainstAnotherCategoryWithoutPollution() {
+    Instant syncedAt = Instant.parse("2026-12-01T10:00:00Z");
+    StoreCatalogProjection storeA = activeStore(STORE_A, "Alimentation", OWNER_A, syncedAt);
+    StoreCatalogProjection storeB = activeStore(STORE_B, "Alimentation", OWNER_B, syncedAt);
+    StoreCatalogProjection storeD = activeStore(STORE_D, "Bijouterie", OWNER_B, syncedAt);
+    StoreCatalogProjection storeE = activeStore(STORE_E, "Bijouterie", OWNER_B, syncedAt);
+    StoreCatalogProjection storeSolo = activeStore(STORE_SOLO, "Restauration", OWNER_B, syncedAt);
+
+    when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.of(storeA));
+    when(storeCatalogRepository.findByStatusIgnoreCase(StoreCatalogProjection.STATUS_ACTIVE))
+        .thenReturn(List.of(storeA, storeB, storeD, storeE, storeSolo));
+
+    // Store A (Alimentation): 300 earned, 60 redeemed
+    // Bijouterie peers: Store D (100 earned, 20 redeemed) + Store E (200 earned, 80 redeemed)
+    // Expected Bijouterie avg: (100+200)/2 = 150.0 earned ; (20+80)/2 = 50.0 redeemed
+    List<StorePointsDailyMetric> metrics =
+        List.of(
+            metric(STORE_A, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "300.0", "60.0", 10, 2),
+            metric(STORE_D, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "100.0", "20.0", 4, 1),
+            metric(STORE_E, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "200.0", "80.0", 6, 3));
+
+    when(dailyMetricRepository.findByStoreUidInAndMetricDateBetween(anyCollection(), any(), any()))
+        .thenReturn(metrics);
+    when(loyaltyServiceClient.fetchStoreLoyaltyRate(STORE_A))
+        .thenReturn(StoreLoyaltyRateDto.defaultRate());
+
+    StoreBenchmarkResponse response =
+        benchmarkService.getStoreBenchmark(
+            STORE_A, BenchmarkPeriod.DAYS_30, "bijouterie", OWNER_A.toString(), "MERCHANT");
+
+    assertThat(response.available()).isTrue();
+    assertThat(response.category()).isEqualTo("Alimentation");
+    assertThat(response.comparisonScope()).isEqualTo(BenchmarkService.SCOPE_OTHER_CATEGORY);
+    assertThat(response.comparisonCategory()).isEqualTo("Bijouterie");
+    // Singleton category "Restauration" must be excluded from availableCategories
+    assertThat(response.availableCategories()).containsExactly("Alimentation", "Bijouterie");
+    assertThat(response.sectorStoreCount()).isEqualTo(2);
+
+    assertThat(response.storeMetrics().pointsEarned()).isEqualByComparingTo("300.0");
+    assertThat(response.storeMetrics().pointsRedeemed()).isEqualByComparingTo("60.0");
+    assertThat(response.sectorAverage().pointsEarned()).isEqualByComparingTo("150.0");
+    assertThat(response.sectorAverage().pointsRedeemed()).isEqualByComparingTo("50.0");
+    assertThat(response.comparison().pointsEarnedDeltaPercent()).isEqualByComparingTo("100.0");
+  }
+
+  @Test
+  @DisplayName("Should compare store against all active stores across network when scope is ALL")
+  void shouldCompareAgainstAllStoresInNetwork() {
+    Instant syncedAt = Instant.parse("2026-12-01T10:00:00Z");
+    StoreCatalogProjection soloStore = activeStore(STORE_SOLO, "Restauration", OWNER_A, syncedAt);
+    StoreCatalogProjection storeA = activeStore(STORE_A, "Alimentation", OWNER_B, syncedAt);
+    StoreCatalogProjection storeB = activeStore(STORE_B, "Alimentation", OWNER_B, syncedAt);
+
+    when(storeCatalogRepository.findById(STORE_SOLO)).thenReturn(Optional.of(soloStore));
+    when(storeCatalogRepository.findByStatusIgnoreCase(StoreCatalogProjection.STATUS_ACTIVE))
+        .thenReturn(List.of(soloStore, storeA, storeB));
+
+    // SoloStore: 90 earned, 30 redeemed ; StoreA: 120 earned, 60 redeemed ; StoreB: 90 earned, 0
+    // Network total: 300 earned / 3 = 100.0 ; 90 redeemed / 3 = 30.0
+    List<StorePointsDailyMetric> metrics =
+        List.of(
+            metric(
+                STORE_SOLO, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "90.0", "30.0", 3, 1),
+            metric(STORE_A, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "120.0", "60.0", 4, 2),
+            metric(STORE_B, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "90.0", "0.0", 3, 0));
+
+    when(dailyMetricRepository.findByStoreUidInAndMetricDateBetween(anyCollection(), any(), any()))
+        .thenReturn(metrics);
+    when(loyaltyServiceClient.fetchStoreLoyaltyRate(STORE_SOLO))
+        .thenReturn(StoreLoyaltyRateDto.defaultRate());
+
+    StoreBenchmarkResponse response =
+        benchmarkService.getStoreBenchmark(
+            STORE_SOLO, BenchmarkPeriod.DAYS_30, "ALL", OWNER_A.toString(), "MERCHANT");
+
+    assertThat(response.available()).isTrue();
+    assertThat(response.category()).isEqualTo("Restauration");
+    assertThat(response.comparisonScope()).isEqualTo(BenchmarkService.SCOPE_ALL);
+    assertThat(response.comparisonCategory()).isNull();
+    assertThat(response.sectorStoreCount()).isEqualTo(3);
+    assertThat(response.availableCategories()).containsExactly("Alimentation");
+    assertThat(response.storeMetrics().pointsEarned()).isEqualByComparingTo("90.0");
+    assertThat(response.sectorAverage().pointsEarned()).isEqualByComparingTo("100.0");
+    assertThat(response.sectorAverage().pointsRedeemed()).isEqualByComparingTo("30.0");
+  }
+
+  @Test
+  @DisplayName(
       "Should automatically disable benchmark when only one active store exists in category (CA3)")
   void shouldDisableBenchmarkWhenOnlyOneActiveStoreInCategory() {
-    StoreCatalogProjection soloStore =
-        activeStore(STORE_A, "Restauration", OWNER_A, Instant.parse("2026-12-01T10:00:00Z"));
+    Instant syncedAt = Instant.parse("2026-12-01T10:00:00Z");
+    StoreCatalogProjection soloStore = activeStore(STORE_A, "Restauration", OWNER_A, syncedAt);
+    StoreCatalogProjection peer1 = activeStore(STORE_B, "Alimentation", OWNER_B, syncedAt);
+    StoreCatalogProjection peer2 = activeStore(STORE_C, "Alimentation", OWNER_B, syncedAt);
 
     when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.of(soloStore));
-    when(storeCatalogRepository.findByCategoryIgnoreCaseAndStatusIgnoreCase(
-            "Restauration", StoreCatalogProjection.STATUS_ACTIVE))
-        .thenReturn(List.of(soloStore));
+    when(storeCatalogRepository.findByStatusIgnoreCase(StoreCatalogProjection.STATUS_ACTIVE))
+        .thenReturn(List.of(soloStore, peer1, peer2));
 
     StoreBenchmarkResponse response =
         benchmarkService.getStoreBenchmark(
@@ -160,6 +253,9 @@ class BenchmarkServiceTest {
     assertThat(response.available()).isFalse();
     assertThat(response.unavailableReason())
         .isEqualTo(BenchmarkService.REASON_INSUFFICIENT_SECTOR_PEERS);
+    assertThat(response.comparisonScope()).isEqualTo(BenchmarkService.SCOPE_OWN_CATEGORY);
+    assertThat(response.comparisonCategory()).isEqualTo("Restauration");
+    assertThat(response.availableCategories()).containsExactly("Alimentation");
     assertThat(response.sectorStoreCount()).isEqualTo(1);
     assertThat(response.loyaltyRate()).isNull();
     assertThat(response.storeMetrics()).isNull();
@@ -174,6 +270,34 @@ class BenchmarkServiceTest {
 
   @Test
   @DisplayName(
+      "Should refuse exposing data when probing another category containing fewer than 2 active stores")
+  void shouldDisableBenchmarkWhenProbingSingletonOtherCategory() {
+    Instant syncedAt = Instant.parse("2026-12-01T10:00:00Z");
+    StoreCatalogProjection storeA = activeStore(STORE_A, "Alimentation", OWNER_A, syncedAt);
+    StoreCatalogProjection storeB = activeStore(STORE_B, "Alimentation", OWNER_B, syncedAt);
+    StoreCatalogProjection soloStore = activeStore(STORE_SOLO, "Restauration", OWNER_B, syncedAt);
+
+    when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.of(storeA));
+    when(storeCatalogRepository.findByStatusIgnoreCase(StoreCatalogProjection.STATUS_ACTIVE))
+        .thenReturn(List.of(storeA, storeB, soloStore));
+
+    StoreBenchmarkResponse response =
+        benchmarkService.getStoreBenchmark(
+            STORE_A, BenchmarkPeriod.DAYS_90, "Restauration", OWNER_A.toString(), "MERCHANT");
+
+    assertThat(response.available()).isFalse();
+    assertThat(response.unavailableReason())
+        .isEqualTo(BenchmarkService.REASON_INSUFFICIENT_SECTOR_PEERS);
+    assertThat(response.comparisonScope()).isEqualTo(BenchmarkService.SCOPE_OTHER_CATEGORY);
+    assertThat(response.comparisonCategory()).isEqualTo("Restauration");
+    assertThat(response.sectorStoreCount()).isEqualTo(1);
+    assertThat(response.sectorAverage()).isNull();
+    verify(dailyMetricRepository, never())
+        .findByStoreUidInAndMetricDateBetween(anyCollection(), any(), any());
+  }
+
+  @Test
+  @DisplayName(
       "Should compute fractional euro values accurately and fall back to default 1€=1pt rate")
   void shouldComputeFractionalEuroValuesAndFallbackToDefaultRate() {
     Instant syncedAt = Instant.parse("2026-12-01T10:00:00Z");
@@ -181,15 +305,13 @@ class BenchmarkServiceTest {
     StoreCatalogProjection storeB = activeStore(STORE_B, "Alimentation", OWNER_B, syncedAt);
 
     when(storeCatalogRepository.findById(STORE_A)).thenReturn(Optional.of(storeA));
-    when(storeCatalogRepository.findByCategoryIgnoreCaseAndStatusIgnoreCase(
-            "Alimentation", StoreCatalogProjection.STATUS_ACTIVE))
+    when(storeCatalogRepository.findByStatusIgnoreCase(StoreCatalogProjection.STATUS_ACTIVE))
         .thenReturn(List.of(storeA, storeB));
 
     List<StorePointsDailyMetric> metrics =
         List.of(
             metric(STORE_A, LocalDate.of(2026, 11, 20), "PHYSICAL_PAYMENT", "10.0", "5.0", 2, 1));
-    when(dailyMetricRepository.findByStoreUidInAndMetricDateBetween(
-            eq(List.of(STORE_A, STORE_B)), any(), any()))
+    when(dailyMetricRepository.findByStoreUidInAndMetricDateBetween(anyCollection(), any(), any()))
         .thenReturn(metrics);
 
     // 1.00 € = 1.5 pts -> 10 pts = 6.67 €, 5 pts = 3.33 €

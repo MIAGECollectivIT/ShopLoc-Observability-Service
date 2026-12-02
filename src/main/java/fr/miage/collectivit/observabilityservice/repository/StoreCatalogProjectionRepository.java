@@ -12,4 +12,6 @@ public interface StoreCatalogProjectionRepository
 
   List<StoreCatalogProjection> findByCategoryIgnoreCaseAndStatusIgnoreCase(
       String category, String status);
+
+  List<StoreCatalogProjection> findByStatusIgnoreCase(String status);
 }
