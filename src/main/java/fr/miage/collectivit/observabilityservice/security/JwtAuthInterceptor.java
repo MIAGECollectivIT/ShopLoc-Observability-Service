@@ -63,6 +63,13 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
     request.setAttribute(ATTR_USER_ROLE, userRole);
     request.setAttribute(ATTR_CLAIMS, claims);
 
+    if (path.startsWith("/actuator/") && !"ADMIN".equalsIgnoreCase(userRole)) {
+      response.sendError(
+          HttpServletResponse.SC_FORBIDDEN,
+          "Accès refusé : rôle administrateur requis pour les endpoints Actuator.");
+      return false;
+    }
+
     return checkRequiredRoles(handler, userRole, response);
   }
 

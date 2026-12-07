@@ -6,16 +6,32 @@ import io.jsonwebtoken.Jwts;
 import java.security.PublicKey;
 import java.util.Optional;
 import javax.crypto.SecretKey;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
-@RequiredArgsConstructor
 @SuppressWarnings("PMD.LawOfDemeter")
 public class JwtValidatorService {
 
   private final JwtKeyProvider jwtKeyProvider;
   private final TokenRevocationService tokenRevocationService;
+  private final String expectedIssuer;
+
+  public JwtValidatorService(
+      JwtKeyProvider jwtKeyProvider, TokenRevocationService tokenRevocationService) {
+    this(jwtKeyProvider, tokenRevocationService, "shoploc-auth-service");
+  }
+
+  @Autowired
+  public JwtValidatorService(
+      JwtKeyProvider jwtKeyProvider,
+      TokenRevocationService tokenRevocationService,
+      @Value("${application.security.jwt.issuer:shoploc-auth-service}") String expectedIssuer) {
+    this.jwtKeyProvider = jwtKeyProvider;
+    this.tokenRevocationService = tokenRevocationService;
+    this.expectedIssuer = expectedIssuer;
+  }
 
   public Claims validateAndExtractClaims(String token) {
     Claims claims = parseToken(token);
@@ -48,7 +64,12 @@ public class JwtValidatorService {
     }
     try {
       return Optional.of(
-          Jwts.parser().verifyWith(rsaPublicKey).build().parseSignedClaims(token).getPayload());
+          Jwts.parser()
+              .verifyWith(rsaPublicKey)
+              .requireIssuer(expectedIssuer)
+              .build()
+              .parseSignedClaims(token)
+              .getPayload());
     } catch (JwtException | IllegalArgumentException ex) {
       if (hasHmacFallback) {
         return Optional.empty();
@@ -62,7 +83,12 @@ public class JwtValidatorService {
       throw new SecurityException("Aucune clé de validation JWT disponible.");
     }
     try {
-      return Jwts.parser().verifyWith(hmacSecretKey).build().parseSignedClaims(token).getPayload();
+      return Jwts.parser()
+          .verifyWith(hmacSecretKey)
+          .requireIssuer(expectedIssuer)
+          .build()
+          .parseSignedClaims(token)
+          .getPayload();
     } catch (JwtException | IllegalArgumentException ex) {
       throw new SecurityException("Jeton JWT invalide ou expiré : " + ex.getMessage(), ex);
     }
