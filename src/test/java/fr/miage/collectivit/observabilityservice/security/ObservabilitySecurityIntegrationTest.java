@@ -82,4 +82,33 @@ class ObservabilitySecurityIntegrationTest {
         .perform(get("/v1/observability/status").header("Authorization", "Bearer " + token))
         .andExpect(status().isUnauthorized());
   }
+
+  @Test
+  @DisplayName(
+      "GET /v1/observability/status avec issuer invalide -> doit renvoyer 401 Unauthorized")
+  void shouldDenyTokenWithInvalidIssuer() throws Exception {
+    String token =
+        Jwts.builder()
+            .id(UUID.randomUUID().toString())
+            .subject("client@shoploc.fr")
+            .issuer("untrusted-issuer")
+            .claim("userId", UUID.randomUUID().toString())
+            .claim("role", "CLIENT")
+            .issuedAt(new Date())
+            .expiration(new Date(System.currentTimeMillis() + 3600_000L))
+            .signWith(signingKey)
+            .compact();
+    mockMvc
+        .perform(get("/v1/observability/status").header("Authorization", "Bearer " + token))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  @DisplayName("GET /actuator/metrics avec rôle CLIENT -> doit renvoyer 403 Forbidden")
+  void shouldDenyActuatorMetricsForClientRole() throws Exception {
+    String token = generateTestToken("CLIENT", "client@shoploc.fr", UUID.randomUUID().toString());
+    mockMvc
+        .perform(get("/actuator/metrics").header("Authorization", "Bearer " + token))
+        .andExpect(status().isForbidden());
+  }
 }

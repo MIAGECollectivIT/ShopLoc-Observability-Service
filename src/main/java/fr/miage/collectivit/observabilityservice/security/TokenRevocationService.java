@@ -47,7 +47,6 @@ public class TokenRevocationService {
     if (usersServiceUrl == null || usersServiceUrl.isBlank()) {
       return;
     }
-    lastRevocationFetchTime = System.currentTimeMillis();
     fetchRevokedTokensFromService();
   }
 
@@ -64,16 +63,20 @@ public class TokenRevocationService {
       HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
       if (response.statusCode() == HTTP_OK) {
         processRevokedTokensResponse(response.body());
+        lastRevocationFetchTime = System.currentTimeMillis();
+      } else if (log.isWarnEnabled()) {
+        log.warn(
+            "Échec du rafraîchissement des jetons révoqués : statut HTTP {}",
+            response.statusCode());
       }
     } catch (IOException | IllegalArgumentException ex) {
-      if (log.isDebugEnabled()) {
-        log.debug("Impossible de rafraîchir la liste des jetons révoqués : {}", ex.getMessage());
+      if (log.isWarnEnabled()) {
+        log.warn("Impossible de rafraîchir la liste des jetons révoqués : {}", ex.getMessage());
       }
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
-      if (log.isDebugEnabled()) {
-        log.debug(
-            "Interruption lors du rafraîchissement des jetons révoqués : {}", ex.getMessage());
+      if (log.isWarnEnabled()) {
+        log.warn("Interruption lors du rafraîchissement des jetons révoqués : {}", ex.getMessage());
       }
     }
   }
