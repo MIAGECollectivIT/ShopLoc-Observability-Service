@@ -204,4 +204,3 @@ class ProfitabilityServiceTest {
         .isInstanceOf(StoreNotFoundException.class);
   }
 }
-

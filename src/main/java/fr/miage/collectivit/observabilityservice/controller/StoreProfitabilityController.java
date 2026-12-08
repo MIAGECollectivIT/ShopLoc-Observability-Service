@@ -56,7 +56,7 @@ public class StoreProfitabilityController {
     String callerUserId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     String callerRole = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     return ResponseEntity.ok(
-        profitabilityService.getStoreProfitability(storeUid, parsedPeriod, callerUserId, callerRole));
+        profitabilityService.getStoreProfitability(
+            storeUid, parsedPeriod, callerUserId, callerRole));
   }
 }
-

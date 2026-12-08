@@ -106,8 +106,7 @@ public class ProfitabilityService {
     RevenueSummary revenueSummary = buildRevenueSummary(revenueRows);
     PointsSummary pointsSummary = buildPointsSummary(pointsRows);
     GiftSummary giftSummary = buildGiftSummary(giftRows);
-    List<DailyProfitabilityPoint> timeSeries =
-        buildTimeSeries(from, to, revenueRows, pointsRows);
+    List<DailyProfitabilityPoint> timeSeries = buildTimeSeries(from, to, revenueRows, pointsRows);
 
     return new StoreProfitabilityResponse(
         storeUid,
@@ -263,13 +262,9 @@ public class ProfitabilityService {
       BigDecimal phys = physByDay.getOrDefault(day, zeroEur()).setScale(2, RoundingMode.HALF_UP);
       BigDecimal totalRev = cc.add(phys).setScale(2, RoundingMode.HALF_UP);
       BigDecimal earned =
-          earnedByDay
-              .getOrDefault(day, BigDecimal.ZERO)
-              .setScale(1, RoundingMode.HALF_UP);
+          earnedByDay.getOrDefault(day, BigDecimal.ZERO).setScale(1, RoundingMode.HALF_UP);
       BigDecimal redeemed =
-          redeemedByDay
-              .getOrDefault(day, BigDecimal.ZERO)
-              .setScale(1, RoundingMode.HALF_UP);
+          redeemedByDay.getOrDefault(day, BigDecimal.ZERO).setScale(1, RoundingMode.HALF_UP);
       series.add(new DailyProfitabilityPoint(day, cc, phys, totalRev, earned, redeemed));
     }
     return series;

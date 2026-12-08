@@ -29,4 +29,3 @@ public class ProcessedObservabilityEvent {
   @Column(name = "processed_at", nullable = false)
   private Instant processedAt;
 }
-

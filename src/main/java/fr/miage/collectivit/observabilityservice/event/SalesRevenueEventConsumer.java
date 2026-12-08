@@ -23,8 +23,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Kafka consumer updating anonymized daily store revenue aggregates in real time from Sales
- * Service Click & Collect and physical payment events (SLE-62).
+ * Kafka consumer updating anonymized daily store revenue aggregates in real time from Sales Service
+ * Click & Collect and physical payment events (SLE-62).
  */
 @Slf4j
 @Component
@@ -143,9 +143,7 @@ public class SalesRevenueEventConsumer {
         processedEventRepository.findExistingKeys(
             uniqueEntries.stream().map(RevenueEntry::eventKey).toList());
     List<RevenueEntry> newEntries =
-        uniqueEntries.stream()
-            .filter(e -> !alreadyProcessed.contains(e.eventKey()))
-            .toList();
+        uniqueEntries.stream().filter(e -> !alreadyProcessed.contains(e.eventKey())).toList();
     if (newEntries.isEmpty()) {
       return;
     }
@@ -160,8 +158,7 @@ public class SalesRevenueEventConsumer {
     Map<MetricKey, StoreRevenueDailyMetric> cache = new HashMap<>();
     for (RevenueEntry entry : newEntries) {
       MetricKey key = new MetricKey(entry.storeUid(), entry.metricDate(), entry.channel());
-      StoreRevenueDailyMetric metric =
-          cache.computeIfAbsent(key, k -> findOrCreateMetric(k, now));
+      StoreRevenueDailyMetric metric = cache.computeIfAbsent(key, k -> findOrCreateMetric(k, now));
       metric.setRevenueEur(metric.getRevenueEur().add(entry.amountEur()));
       metric.setTxCount(metric.getTxCount() + 1L);
       metric.setUpdatedAt(now);

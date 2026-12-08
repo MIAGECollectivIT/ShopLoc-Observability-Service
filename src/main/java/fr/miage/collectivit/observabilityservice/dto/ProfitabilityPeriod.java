@@ -49,4 +49,3 @@ public enum ProfitabilityPeriod {
         "Période invalide '" + raw + "'. Valeurs acceptées : month, quarter, 180d, year.");
   }
 }
-

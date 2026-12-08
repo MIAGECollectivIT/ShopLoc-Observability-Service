@@ -18,4 +18,3 @@ public interface StoreRevenueDailyMetricRepository
   List<StoreRevenueDailyMetric> findByStoreUidAndMetricDateBetween(
       UUID storeUid, LocalDate from, LocalDate to);
 }
-

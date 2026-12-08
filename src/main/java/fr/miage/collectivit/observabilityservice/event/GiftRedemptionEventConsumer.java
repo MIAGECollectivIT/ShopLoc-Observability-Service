@@ -57,9 +57,7 @@ public class GiftRedemptionEventConsumer {
         processedEventRepository.findExistingKeys(
             uniqueEvents.stream().map(GiftRedemptionEventConsumer::buildEventKey).toList());
     List<GiftRedeemedEvent> newEvents =
-        uniqueEvents.stream()
-            .filter(e -> !alreadyProcessed.contains(buildEventKey(e)))
-            .toList();
+        uniqueEvents.stream().filter(e -> !alreadyProcessed.contains(buildEventKey(e))).toList();
     if (newEvents.isEmpty()) {
       return;
     }
@@ -132,8 +130,7 @@ public class GiftRedemptionEventConsumer {
                     .storeUid(key.storeUid())
                     .metricDate(key.metricDate())
                     .giftUid(key.giftUid())
-                    .giftName(
-                        giftName != null && !giftName.isBlank() ? giftName.trim() : "Cadeau")
+                    .giftName(giftName != null && !giftName.isBlank() ? giftName.trim() : "Cadeau")
                     .quantityRedeemed(0L)
                     .pointsCostTotal(0L)
                     .marketValueEur(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))

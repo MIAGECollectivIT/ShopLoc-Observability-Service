@@ -53,4 +53,3 @@ public record StoreProfitabilityResponse(
       BigDecimal pointsEarned,
       BigDecimal pointsRedeemed) {}
 }
-

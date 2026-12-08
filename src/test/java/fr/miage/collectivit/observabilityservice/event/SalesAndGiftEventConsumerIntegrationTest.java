@@ -119,13 +119,10 @@ class SalesAndGiftEventConsumerIntegrationTest {
     giftRedemptionEventConsumer.onGiftRedeemedBatch(List.of(evt1, evt1, evt2));
 
     StoreGiftRedemptionDailyMetric metric =
-        giftRepository
-            .findByStoreUidAndMetricDateAndGiftUid(STORE_A, date, GIFT_1)
-            .orElseThrow();
+        giftRepository.findByStoreUidAndMetricDateAndGiftUid(STORE_A, date, GIFT_1).orElseThrow();
     assertThat(metric.getGiftName()).isEqualTo("Croissant offert");
     assertThat(metric.getQuantityRedeemed()).isEqualTo(3);
     assertThat(metric.getPointsCostTotal()).isEqualTo(90);
     assertThat(metric.getMarketValueEur()).isEqualByComparingTo("9.00");
   }
 }
-

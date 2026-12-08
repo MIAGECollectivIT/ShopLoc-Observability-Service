@@ -12,4 +12,3 @@ import java.util.UUID;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PhysicalPaymentEvent(
     String transactionReference, UUID storeUid, BigDecimal amount, Instant timestamp) {}
-

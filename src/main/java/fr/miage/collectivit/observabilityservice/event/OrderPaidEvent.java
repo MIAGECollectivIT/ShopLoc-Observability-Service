@@ -12,12 +12,8 @@ import java.util.UUID;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record OrderPaidEvent(
-    String orderReference,
-    BigDecimal totalAmount,
-    List<StoreBreakdown> stores,
-    Instant timestamp) {
+    String orderReference, BigDecimal totalAmount, List<StoreBreakdown> stores, Instant timestamp) {
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record StoreBreakdown(UUID storeUid, String storeName, BigDecimal amount) {}
 }
-

@@ -18,4 +18,3 @@ public interface StoreGiftRedemptionDailyMetricRepository
   List<StoreGiftRedemptionDailyMetric> findByStoreUidAndMetricDateBetween(
       UUID storeUid, LocalDate from, LocalDate to);
 }
-
