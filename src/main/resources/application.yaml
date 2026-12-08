@@ -99,6 +99,9 @@ application:
   kafka:
     topics:
       loyalty-points-events: ${KAFKA_TOPIC_LOYALTY_POINTS_EVENTS:shoploc.loyalty.points-events}
+      loyalty-gift-redemptions: ${KAFKA_TOPIC_LOYALTY_GIFT_REDEMPTIONS:shoploc.loyalty.gift-redemptions}
+      order-payments: ${KAFKA_TOPIC_ORDER_PAYMENTS:shoploc.order-payments}
+      physical-payments: ${KAFKA_TOPIC_PHYSICAL_PAYMENTS:shoploc.physical-payments}
 
 observability:
   benchmark:
