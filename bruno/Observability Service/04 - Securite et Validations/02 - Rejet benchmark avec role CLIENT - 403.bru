@@ -1,0 +1,20 @@
+meta {
+  name: 02 - Rejet benchmark avec role CLIENT - 403
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/v1/observability/stores/{{storeUid}}/benchmark?period=90d
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+assert {
+  res.status: eq 403
+}
+

@@ -1,0 +1,20 @@
+meta {
+  name: 04 - Rejet synchronisation par role MERCHANT - 403
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/v1/observability/internal/sync
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{merchantToken}}
+}
+
+assert {
+  res.status: eq 403
+}
+
