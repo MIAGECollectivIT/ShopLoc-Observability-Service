@@ -1,0 +1,21 @@
+meta {
+  name: 03 - Consulter le tableau de bord rentabilite (MERCHANT - SLE-62) - 200
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/v1/observability/stores/{{storeUid}}/profitability?period=month
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{merchantToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.storeUid: isDefined
+}
+

@@ -36,8 +36,13 @@ public class StoreServiceClient {
 
   @Autowired
   public StoreServiceClient(
+      RestClient.Builder restClientBuilder,
       @Value("${services.store.url:http://store-service:8080}") String storeServiceUrl,
       @Autowired(required = false) ServiceTokenProvider serviceTokenProvider) {
+    this(restClientBuilder.baseUrl(storeServiceUrl).build(), serviceTokenProvider);
+  }
+
+  public StoreServiceClient(String storeServiceUrl, ServiceTokenProvider serviceTokenProvider) {
     this(
         RestClient.builder()
             .baseUrl(storeServiceUrl)
