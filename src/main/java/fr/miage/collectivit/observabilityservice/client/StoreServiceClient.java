@@ -120,5 +120,6 @@ public class StoreServiceClient {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  public record StoreCatalogItemDto(UUID uid, String category, String status, UUID ownerUid) {}
+  public record StoreCatalogItemDto(
+      UUID uid, String name, String category, String status, UUID ownerUid) {}
 }

@@ -19,5 +19,7 @@ public interface StorePointsDailyMetricRepository
   List<StorePointsDailyMetric> findByStoreUidInAndMetricDateBetween(
       Collection<UUID> storeUids, LocalDate from, LocalDate to);
 
+  List<StorePointsDailyMetric> findByMetricDateBetween(LocalDate from, LocalDate to);
+
   void deleteByMetricDateBetween(LocalDate from, LocalDate to);
 }

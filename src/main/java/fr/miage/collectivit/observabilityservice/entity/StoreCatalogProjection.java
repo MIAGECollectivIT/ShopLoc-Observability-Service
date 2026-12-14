@@ -33,6 +33,9 @@ public class StoreCatalogProjection {
   @Column(name = "store_uid", nullable = false, updatable = false)
   private UUID storeUid;
 
+  @Column(name = "store_name", length = 255)
+  private String storeName;
+
   @Column(name = "category", nullable = false, length = 255)
   private String category;
 

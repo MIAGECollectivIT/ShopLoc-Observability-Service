@@ -127,6 +127,45 @@ public class LoyaltyServiceClient {
     }
   }
 
+  public List<MobilityBenefitDailyDto> fetchMobilityBenefits(LocalDate from, LocalDate to) {
+    try {
+      String token =
+          serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : "";
+      List<MobilityBenefitDailyDto> rows =
+          restClient
+              .get()
+              .uri(
+                  uriBuilder ->
+                      uriBuilder
+                          .path("/v1/loyalty/internal/stats/mobility-benefits")
+                          .queryParam("from", from.toString())
+                          .queryParam("to", to.toString())
+                          .build())
+              .headers(
+                  headers -> {
+                    if (token != null && !token.isBlank()) {
+                      headers.set(HttpHeaders.AUTHORIZATION, BEARER_PREFIX + token);
+                    }
+                  })
+              .retrieve()
+              .body(new ParameterizedTypeReference<>() {});
+      return rows != null ? rows : List.of();
+    } catch (RestClientException ex) {
+      if (log.isWarnEnabled()) {
+        log.warn("Unable to fetch mobility benefits from Loyalty Service: {}", ex.getMessage());
+      }
+      return List.of();
+    }
+  }
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record MobilityBenefitDailyDto(
+      LocalDate metricDate,
+      String benefitType,
+      long usageCount,
+      BigDecimal unitCostEur,
+      BigDecimal totalCostEur) {}
+
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record LoyaltyDailyPointsDto(
       UUID storeUid,

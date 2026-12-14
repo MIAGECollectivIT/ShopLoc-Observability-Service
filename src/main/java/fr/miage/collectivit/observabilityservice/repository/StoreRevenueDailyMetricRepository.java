@@ -17,4 +17,6 @@ public interface StoreRevenueDailyMetricRepository
 
   List<StoreRevenueDailyMetric> findByStoreUidAndMetricDateBetween(
       UUID storeUid, LocalDate from, LocalDate to);
+
+  List<StoreRevenueDailyMetric> findByMetricDateBetween(LocalDate from, LocalDate to);
 }
