@@ -91,4 +91,3 @@ public class AdminAnalyticsHelper {
     return part.multiply(HUNDRED).divide(total, 1, RoundingMode.HALF_UP);
   }
 }
-
