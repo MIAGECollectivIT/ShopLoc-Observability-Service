@@ -1,0 +1,21 @@
+meta {
+  name: 01 - Consulter le benchmark secteur d un commerce (MERCHANT) - 200
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/v1/observability/stores/{{storeUid}}/benchmark?period=90d
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{merchantToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.storeUid: isDefined
+}
+

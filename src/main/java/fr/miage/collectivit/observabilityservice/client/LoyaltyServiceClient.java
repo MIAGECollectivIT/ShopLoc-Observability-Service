@@ -38,8 +38,13 @@ public class LoyaltyServiceClient {
 
   @Autowired
   public LoyaltyServiceClient(
+      RestClient.Builder restClientBuilder,
       @Value("${services.loyalty.url:http://loyalty-service:8080}") String loyaltyServiceUrl,
       @Autowired(required = false) ServiceTokenProvider serviceTokenProvider) {
+    this(restClientBuilder.baseUrl(loyaltyServiceUrl).build(), serviceTokenProvider);
+  }
+
+  public LoyaltyServiceClient(String loyaltyServiceUrl, ServiceTokenProvider serviceTokenProvider) {
     this(
         RestClient.builder()
             .baseUrl(loyaltyServiceUrl)

@@ -1,0 +1,21 @@
+meta {
+  name: 02 - Consulter le benchmark reseau global (ADMIN) - 200
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/v1/observability/stores/{{storeUid}}/benchmark?period=90d&comparisonCategory=ALL
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.storeUid: isDefined
+}
+
