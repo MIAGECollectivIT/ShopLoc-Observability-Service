@@ -4,14 +4,20 @@ import fr.miage.collectivit.observabilityservice.dto.AdminDecisionSupportRespons
 import fr.miage.collectivit.observabilityservice.dto.AdminEconomicImpactResponse;
 import fr.miage.collectivit.observabilityservice.security.RequiresRole;
 import fr.miage.collectivit.observabilityservice.service.AdminAnalyticsService;
+import fr.miage.collectivit.observabilityservice.service.AdminCsvExportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -33,6 +39,7 @@ public class AdminAnalyticsController {
   private static final int DEFAULT_DAYS = 30;
 
   private final AdminAnalyticsService adminAnalyticsService;
+  private final AdminCsvExportService adminCsvExportService;
 
   @GetMapping("/economic-impact")
   @RequiresRole({"ADMIN"})
@@ -100,5 +107,64 @@ public class AdminAnalyticsController {
     }
     return ResponseEntity.ok(
         adminAnalyticsService.getDecisionSupport(effectiveFrom, effectiveTo, category));
+  }
+
+  @GetMapping(value = "/export/csv", produces = "text/csv; charset=UTF-8")
+  @RequiresRole({"ADMIN"})
+  @Operation(
+      summary =
+          "Exporter en CSV la synthèse des ventes, commerçants ou usagers anonymisés (SLE-66)",
+      description =
+          "Génère un fichier CSV encodé en UTF-8 (avec BOM) contenant soit la synthèse des "
+              + "ventes (SALES), les ventes par commerce et par jour (SHOPS), soit les données "
+              + "usagers anonymisées (USERS) sur la période demandée.")
+  @ApiResponse(responseCode = "200", description = "Fichier CSV généré")
+  @ApiResponse(responseCode = "400", description = "Paramètres invalides")
+  @ApiResponse(responseCode = "401", description = "Authentification JWT requise")
+  @ApiResponse(responseCode = "403", description = "Accès réservé aux administrateurs")
+  public ResponseEntity<byte[]> exportCsv(
+      @Parameter(description = "Type d'export : SALES, SHOPS ou USERS")
+          @RequestParam(required = false, defaultValue = "SALES")
+          String type,
+      @Parameter(description = "Date de début (ISO YYYY-MM-DD)")
+          @RequestParam(required = false)
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate from,
+      @Parameter(description = "Date de fin (ISO YYYY-MM-DD)")
+          @RequestParam(required = false)
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate to,
+      @Parameter(description = "Séparateur CSV : ; ou ,")
+          @RequestParam(required = false, defaultValue = ";")
+          String separator,
+      HttpServletRequest request) {
+    LocalDate effectiveTo = to != null ? to : LocalDate.now(ZoneOffset.UTC);
+    LocalDate effectiveFrom = from != null ? from : effectiveTo.minusDays(DEFAULT_DAYS - 1);
+    if (effectiveFrom.isAfter(effectiveTo)) {
+      return ResponseEntity.badRequest().build();
+    }
+    String normalizedType = normalizeExportType(type);
+    String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
+    byte[] payload =
+        adminCsvExportService.exportCsv(type, effectiveFrom, effectiveTo, separator, authHeader);
+    String filename =
+        String.format(
+            Locale.ROOT, "shoploc-%s-%s_%s.csv", normalizedType, effectiveFrom, effectiveTo);
+
+    HttpHeaders headers = new HttpHeaders();
+    headers.setContentType(MediaType.parseMediaType("text/csv; charset=UTF-8"));
+    headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+    return ResponseEntity.ok().headers(headers).body(payload);
+  }
+
+  private static String normalizeExportType(String type) {
+    if (type == null) {
+      return "sales";
+    }
+    return switch (type.trim().toUpperCase(Locale.ROOT)) {
+      case "USERS" -> "users";
+      case "SHOPS" -> "shops";
+      default -> "sales";
+    };
   }
 }

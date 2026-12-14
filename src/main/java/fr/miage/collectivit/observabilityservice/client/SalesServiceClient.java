@@ -100,6 +100,53 @@ public class SalesServiceClient {
     }
   }
 
+  public List<UserSalesActivityDto> fetchUserActivity(LocalDate from, LocalDate to) {
+    return fetchUserActivity(from, to, null);
+  }
+
+  public List<UserSalesActivityDto> fetchUserActivity(
+      LocalDate from, LocalDate to, String authorizationHeader) {
+    try {
+      String authValue = resolveAuthHeader(authorizationHeader);
+      List<UserSalesActivityDto> rows =
+          restClient
+              .get()
+              .uri(
+                  uriBuilder ->
+                      uriBuilder
+                          .path("/v1/sales/internal/stats/user-activity")
+                          .queryParam("from", from.toString())
+                          .queryParam("to", to.toString())
+                          .build())
+              .headers(
+                  headers -> {
+                    if (authValue != null && !authValue.isBlank()) {
+                      headers.set(HttpHeaders.AUTHORIZATION, authValue);
+                    }
+                  })
+              .retrieve()
+              .body(new ParameterizedTypeReference<>() {});
+      return rows != null ? rows : List.of();
+    } catch (RestClientException ex) {
+      if (log.isWarnEnabled()) {
+        log.warn("Unable to fetch user activity stats from Sales Service: {}", ex.getMessage());
+      }
+      return List.of();
+    }
+  }
+
+  private String resolveAuthHeader(String authorizationHeader) {
+    if (authorizationHeader != null && !authorizationHeader.isBlank()) {
+      return authorizationHeader;
+    }
+    String token = serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : "";
+    return token != null && !token.isBlank() ? BEARER_PREFIX + token : "";
+  }
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record UserSalesActivityDto(
+      String userHash, BigDecimal walletBalanceEur, LocalDate lastPurchaseDate) {}
+
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record SalesDailyProductDto(
       UUID storeUid,
