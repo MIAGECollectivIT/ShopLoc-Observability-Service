@@ -198,6 +198,8 @@ public class AnalyticsSyncService {
   }
 
   private StoreCatalogProjection toProjection(StoreCatalogItemDto dto, Instant syncedAt) {
+    String storeName =
+        dto.name() != null && !dto.name().isBlank() ? dto.name().trim() : null;
     String category =
         dto.category() != null && !dto.category().isBlank()
             ? dto.category().trim()
@@ -208,6 +210,7 @@ public class AnalyticsSyncService {
             : StoreCatalogProjection.STATUS_ACTIVE;
     return StoreCatalogProjection.builder()
         .storeUid(dto.uid())
+        .storeName(storeName)
         .category(category)
         .status(status)
         .ownerUid(dto.ownerUid())
