@@ -109,4 +109,3 @@ public class SalesServiceClient {
       long quantitySold,
       BigDecimal revenueEur) {}
 }
-

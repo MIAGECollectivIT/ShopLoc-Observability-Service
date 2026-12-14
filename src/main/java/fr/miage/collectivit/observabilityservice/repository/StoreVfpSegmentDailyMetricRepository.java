@@ -17,4 +17,3 @@ public interface StoreVfpSegmentDailyMetricRepository
 
   List<StoreVfpSegmentDailyMetric> findByMetricDateBetween(LocalDate from, LocalDate to);
 }
-

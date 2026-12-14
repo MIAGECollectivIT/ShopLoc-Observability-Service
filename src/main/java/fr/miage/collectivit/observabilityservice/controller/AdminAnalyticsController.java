@@ -102,4 +102,3 @@ public class AdminAnalyticsController {
         adminAnalyticsService.getDecisionSupport(effectiveFrom, effectiveTo, category));
   }
 }
-

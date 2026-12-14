@@ -17,4 +17,3 @@ public interface StoreProductDailyMetricRepository
 
   List<StoreProductDailyMetric> findByMetricDateBetween(LocalDate from, LocalDate to);
 }
-

@@ -16,4 +16,3 @@ public interface MobilityBenefitDailyMetricRepository
 
   List<MobilityBenefitDailyMetric> findByMetricDateBetween(LocalDate from, LocalDate to);
 }
-

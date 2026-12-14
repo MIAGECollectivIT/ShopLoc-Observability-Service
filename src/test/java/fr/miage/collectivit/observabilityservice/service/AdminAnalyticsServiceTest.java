@@ -24,10 +24,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -46,10 +46,23 @@ class AdminAnalyticsServiceTest {
   @Mock private StoreVfpSegmentDailyMetricRepository vfpSegmentRepository;
   @Mock private StoreProductDailyMetricRepository productRepository;
 
-  @InjectMocks private AdminAnalyticsService service;
+  private AdminAnalyticsService service;
+
+  @BeforeEach
+  void setUp() {
+    AdminAnalyticsHelper helper = new AdminAnalyticsHelper(storeCatalogRepository);
+    AdminEconomicImpactService economicService =
+        new AdminEconomicImpactService(
+            helper, revenueRepository, giftRepository, mobilityRepository, vfpSegmentRepository);
+    AdminDecisionSupportService decisionService =
+        new AdminDecisionSupportService(
+            helper, revenueRepository, giftRepository, pointsRepository, productRepository);
+    service = new AdminAnalyticsService(economicService, decisionService);
+  }
 
   @Test
-  @DisplayName("Should compute economic impact ROI, mobility correlation, and VFP filtering (SLE-64)")
+  @DisplayName(
+      "Should compute economic impact ROI, mobility correlation, and VFP filtering (SLE-64)")
   void shouldComputeEconomicImpactWithVfpFilter() {
     LocalDate day = LocalDate.of(2026, 12, 10);
     when(storeCatalogRepository.findAll())
@@ -124,7 +137,8 @@ class AdminAnalyticsServiceTest {
   }
 
   @Test
-  @DisplayName("Should compute decision support C&C vs Physical, top products, gifts, and merchants (SLE-65)")
+  @DisplayName(
+      "Should compute decision support C&C vs Physical, top products, gifts, and merchants (SLE-65)")
   void shouldComputeDecisionSupport() {
     LocalDate day = LocalDate.of(2026, 12, 10);
     when(storeCatalogRepository.findAll())
@@ -208,4 +222,3 @@ class AdminAnalyticsServiceTest {
     assertThat(res.topMerchants().get(0).pointsEarned()).isEqualByComparingTo("120.0");
   }
 }
-

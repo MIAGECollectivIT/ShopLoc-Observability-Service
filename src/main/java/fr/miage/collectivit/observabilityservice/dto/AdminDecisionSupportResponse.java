@@ -64,4 +64,3 @@ public record AdminDecisionSupportResponse(
       long giftsRedeemedCount,
       BigDecimal giftsValueEur) {}
 }
-

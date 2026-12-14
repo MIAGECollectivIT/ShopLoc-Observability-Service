@@ -61,4 +61,3 @@ public record AdminEconomicImpactResponse(
       long totalTx,
       BigDecimal totalRevenueEur) {}
 }
-
