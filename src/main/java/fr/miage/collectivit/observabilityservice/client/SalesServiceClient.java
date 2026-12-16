@@ -5,6 +5,7 @@ import fr.miage.collectivit.observabilityservice.security.ServiceTokenProvider;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -104,6 +105,37 @@ public class SalesServiceClient {
     return fetchUserActivity(from, to, null);
   }
 
+  public List<RawTransactionDto> fetchRawTransactions(
+      LocalDate from, LocalDate to, String authorizationHeader) {
+    try {
+      String authValue = resolveAuthHeader(authorizationHeader);
+      List<RawTransactionDto> rows =
+          restClient
+              .get()
+              .uri(
+                  uriBuilder ->
+                      uriBuilder
+                          .path("/v1/sales/internal/stats/raw-transactions")
+                          .queryParam("from", from.toString())
+                          .queryParam("to", to.toString())
+                          .build())
+              .headers(
+                  headers -> {
+                    if (authValue != null && !authValue.isBlank()) {
+                      headers.set(HttpHeaders.AUTHORIZATION, authValue);
+                    }
+                  })
+              .retrieve()
+              .body(new ParameterizedTypeReference<>() {});
+      return rows != null ? rows : List.of();
+    } catch (RestClientException ex) {
+      if (log.isWarnEnabled()) {
+        log.warn("Unable to fetch raw transactions from Sales Service: {}", ex.getMessage());
+      }
+      return List.of();
+    }
+  }
+
   public List<UserSalesActivityDto> fetchUserActivity(
       LocalDate from, LocalDate to, String authorizationHeader) {
     try {
@@ -155,4 +187,20 @@ public class SalesServiceClient {
       String productName,
       long quantitySold,
       BigDecimal revenueEur) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record RawTransactionDto(
+      String transactionReference,
+      Instant timestampUtc,
+      String channel,
+      UUID storeUid,
+      String storeName,
+      BigDecimal amountEur,
+      String currency,
+      int itemsCount,
+      int pointsCost,
+      BigDecimal pointsEarned,
+      String paymentMethod,
+      String status,
+      String userHash) {}
 }

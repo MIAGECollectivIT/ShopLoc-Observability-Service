@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.observabilityservice.client.SalesServiceClient;
+import fr.miage.collectivit.observabilityservice.client.SalesServiceClient.RawTransactionDto;
 import fr.miage.collectivit.observabilityservice.client.SalesServiceClient.UserSalesActivityDto;
 import fr.miage.collectivit.observabilityservice.client.UsersServiceClient;
 import fr.miage.collectivit.observabilityservice.client.UsersServiceClient.AnonymizedUserProfileDto;
@@ -56,10 +57,13 @@ class AdminCsvExportServiceTest {
     AdminShopsCsvBuilder shopsCsvBuilder =
         new AdminShopsCsvBuilder(
             helper, revenueRepository, productRepository, giftRepository, pointsRepository);
+    AdminTransactionsCsvBuilder transactionsCsvBuilder =
+        new AdminTransactionsCsvBuilder(helper, salesServiceClient);
     service =
         new AdminCsvExportService(
             helper,
             shopsCsvBuilder,
+            transactionsCsvBuilder,
             vfpSegmentRepository,
             revenueRepository,
             giftRepository,
@@ -245,5 +249,73 @@ class AdminCsvExportServiceTest {
         .contains(
             "2026-12-10;Boulangerie Le Moulin Doré;Boulangerie;100.00;4;45.50;3;145.50;145.5;Baguette x12 | Croissant x5;Café offert x2;30");
     assertThat(csv.trim().split("\\r?\\n")).hasSize(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should export raw transactions CSV with one row per store sharing the same transaction_reference")
+  void shouldExportRawTransactionsCsv() {
+    LocalDate day = LocalDate.of(2026, 12, 10);
+    UUID store2 = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    when(storeCatalogRepository.findAll())
+        .thenReturn(
+            List.of(
+                StoreCatalogProjection.builder()
+                    .storeUid(STORE_1)
+                    .storeName("Boulangerie Le Moulin Doré")
+                    .build(),
+                StoreCatalogProjection.builder()
+                    .storeUid(store2)
+                    .storeName("Fromagerie Saint-Germain")
+                    .build()));
+    when(salesServiceClient.fetchRawTransactions(day, day, "Bearer admin-jwt"))
+        .thenReturn(
+            List.of(
+                new RawTransactionDto(
+                    "CMD-2026-001",
+                    Instant.parse("2026-12-10T10:15:30Z"),
+                    "CLICK_AND_COLLECT",
+                    STORE_1,
+                    "Boulangerie Le Moulin Doré",
+                    new BigDecimal("18.50"),
+                    "EUR",
+                    3,
+                    0,
+                    BigDecimal.ZERO,
+                    "ONLINE",
+                    "PAID",
+                    "hash-user-1"),
+                new RawTransactionDto(
+                    "CMD-2026-001",
+                    Instant.parse("2026-12-10T10:15:30Z"),
+                    "CLICK_AND_COLLECT",
+                    store2,
+                    "Fromagerie Saint-Germain",
+                    new BigDecimal("24.00"),
+                    "EUR",
+                    2,
+                    50,
+                    BigDecimal.ZERO,
+                    "ONLINE",
+                    "PAID",
+                    "hash-user-1")));
+
+    byte[] bytes = service.exportCsv("TRANSACTIONS", day, day, ";", "Bearer admin-jwt");
+    String csv = new String(bytes, StandardCharsets.UTF_8);
+
+    assertThat(csv)
+        .startsWith(
+            "\uFEFFtransaction_reference;timestamp_utc;channel;store_uid;store_name;amount_eur;currency;items_count;points_cost;points_earned;payment_method;status;user_hash");
+    assertThat(csv)
+        .contains(
+            "CMD-2026-001;2026-12-10T10:15:30Z;CLICK_AND_COLLECT;"
+                + STORE_1
+                + ";Boulangerie Le Moulin Doré;18.50;EUR;3;0;0.0;ONLINE;PAID;hash-user-1");
+    assertThat(csv)
+        .contains(
+            "CMD-2026-001;2026-12-10T10:15:30Z;CLICK_AND_COLLECT;"
+                + store2
+                + ";Fromagerie Saint-Germain;24.00;EUR;2;50;0.0;ONLINE;PAID;hash-user-1");
+    assertThat(csv.trim().split("\\r?\\n")).hasSize(3);
   }
 }
