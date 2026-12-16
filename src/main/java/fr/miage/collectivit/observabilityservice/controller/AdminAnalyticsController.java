@@ -123,7 +123,7 @@ public class AdminAnalyticsController {
   @ApiResponse(responseCode = "401", description = "Authentification JWT requise")
   @ApiResponse(responseCode = "403", description = "Accès réservé aux administrateurs")
   public ResponseEntity<byte[]> exportCsv(
-      @Parameter(description = "Type d'export : SALES, SHOPS ou USERS")
+      @Parameter(description = "Type d'export : SALES, SHOPS, USERS ou TRANSACTIONS")
           @RequestParam(required = false, defaultValue = "SALES")
           String type,
       @Parameter(description = "Date de début (ISO YYYY-MM-DD)")
@@ -164,6 +164,7 @@ public class AdminAnalyticsController {
     return switch (type.trim().toUpperCase(Locale.ROOT)) {
       case "USERS" -> "users";
       case "SHOPS" -> "shops";
+      case "TRANSACTIONS" -> "transactions";
       default -> "sales";
     };
   }

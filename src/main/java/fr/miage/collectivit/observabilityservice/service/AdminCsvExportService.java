@@ -36,17 +36,24 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @RequiredArgsConstructor
-@SuppressWarnings({"PMD.LawOfDemeter", "PMD.CouplingBetweenObjects", "PMD.TooManyMethods"})
+@SuppressWarnings({
+  "PMD.LawOfDemeter",
+  "PMD.CouplingBetweenObjects",
+  "PMD.TooManyMethods",
+  "PMD.GodClass"
+})
 public class AdminCsvExportService {
 
   private static final String UTF8_BOM = "\uFEFF";
   private static final String LINE_BREAK = "\r\n";
   private static final String TYPE_USERS = "USERS";
   private static final String TYPE_SHOPS = "SHOPS";
+  private static final String TYPE_TRANSACTIONS = "TRANSACTIONS";
   private static final String COMMA_SEPARATOR = ",";
 
   private final AdminAnalyticsHelper helper;
   private final AdminShopsCsvBuilder shopsCsvBuilder;
+  private final AdminTransactionsCsvBuilder transactionsCsvBuilder;
   private final StoreVfpSegmentDailyMetricRepository vfpSegmentRepository;
   private final StoreRevenueDailyMetricRepository revenueRepository;
   private final StoreGiftRedemptionDailyMetricRepository giftRepository;
@@ -72,6 +79,9 @@ public class AdminCsvExportService {
       csvContent = buildUsersCsv(from, to, separator, authorizationHeader);
     } else if (TYPE_SHOPS.equalsIgnoreCase(exportType)) {
       csvContent = shopsCsvBuilder.buildShopsCsv(from, to, separator);
+    } else if (TYPE_TRANSACTIONS.equalsIgnoreCase(exportType)) {
+      csvContent =
+          transactionsCsvBuilder.buildTransactionsCsv(from, to, separator, authorizationHeader);
     } else {
       csvContent = buildSalesCsv(from, to, separator);
     }
