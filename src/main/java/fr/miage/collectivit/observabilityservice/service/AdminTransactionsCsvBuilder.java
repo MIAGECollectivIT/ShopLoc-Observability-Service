@@ -91,4 +91,3 @@ public class AdminTransactionsCsvBuilder {
     return value != null ? value : "";
   }
 }
-
